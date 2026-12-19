@@ -62,7 +62,11 @@ export function createPillIcon(
         return;
       }
       getHandle()?.update({ label: pillLabel(data) });
-      getUsageHandle?.()?.update({ visible: data?.supported === true });
+      // A supported provider can still have no thread-level numbers yet (for
+      // example a context-only snapshot). Don't leave a second "–" pill there.
+      getUsageHandle?.()?.update({
+        visible: data?.supported === true && usagePillLabel(data) !== "–",
+      });
     }, [data]);
     if (variant === "usage") {
       return <Icon name="Database" size={props.size} color={props.color} />;
