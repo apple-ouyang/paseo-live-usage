@@ -9,7 +9,20 @@ import type { ComponentType } from "react";
 import { useEffect } from "react";
 import { Text, View } from "react-native";
 import type { LiveUsageResult, LiveUsageSupported } from "../shared/rpc.ts";
-import { fmtClock, fmtCost, fmtDur, fmtHit, fmtSec, fmtTokens, fmtTps, pillLabel } from "./format.ts";
+import {
+  fmtClock,
+  fmtCost,
+  fmtDur,
+  fmtHit,
+  fmtSec,
+  fmtTokens,
+  fmtTps,
+  pillLabel,
+  threadHitPct,
+  threadTokens,
+  usagePillLabel,
+  usagePillTitle,
+} from "./format.ts";
 import { useLiveUsage } from "./use-live-usage.ts";
 import { useTurnClock, type LiveTurnClock } from "./use-turn-clock.ts";
 
@@ -20,21 +33,44 @@ function hitColor(theme: PluginTheme, hit: number | null): string {
   return theme.colors.foreground;
 }
 
+export type PillVariant = "speed" | "usage";
+
 /**
  * Icon component for one agent's pill. Polling lives here because Paseo mounts
  * pill icons only for visible agents, which is exactly when polling is wanted.
+ *
+ * Paseo caps a composer pill at 160px (≈90px of label text), so the metrics are
+ * split across two pills: `speed` (t/s · 首字) and `usage` (缓存 · tok). The speed
+ * pill is always mounted and decides whether the usage pill is visible: a
+ * provider the daemon cannot read keeps its single "–" pill instead of two
+ * placeholders. Keeping that switch on the speed pill means a usage pill that
+ * gets hidden can still be shown again when a readable source shows up.
  */
 export function createPillIcon(
   getHandle: () => PluginButtonRegistration | null,
   agentId: string,
+  variant: PillVariant = "speed",
+  getUsageHandle?: () => PluginButtonRegistration | null,
 ): ComponentType<PluginButtonIconProps> {
   return function LiveUsagePillIcon(props: PluginButtonIconProps) {
     const { data } = useLiveUsage(agentId);
     // Acquires the shared per-agent timeline clock while this pill is mounted.
     useTurnClock(agentId);
     useEffect(() => {
+      if (variant === "usage") {
+        getHandle()?.update({ label: usagePillLabel(data), title: usagePillTitle(data) });
+        return;
+      }
       getHandle()?.update({ label: pillLabel(data) });
+      // A supported provider can still have no thread-level numbers yet (for
+      // example a context-only snapshot). Don't leave a second "–" pill there.
+      getUsageHandle?.()?.update({
+        visible: data?.supported === true && usagePillLabel(data) !== "–",
+      });
     }, [data]);
+    if (variant === "usage") {
+      return <Icon name="Database" size={props.size} color={props.color} />;
+    }
     const active = data?.supported === true && data.inFlight;
     return <Icon name={active ? "Activity" : "Gauge"} size={props.size} color={props.color} />;
   };
@@ -80,7 +116,8 @@ function phaseLine(
 /**
  * Mirrors the pi statusline's metric set: 行1 (context / cost / hit rate / last
  * request clock), 行2 (decode + this turn's wait/think/out/tool, live), 行3
- * (thread totals). Token buckets are computed in the daemon but not shown.
+ * (thread totals). The Token row spells the thread's four buckets out so the
+ * total is checkable; hit rate is the thread-level one (DSH's own definition).
  *
  * For dsh the speed rows are dsh's OWN accounting (`dsh-tui` 的会话统计): 输出速度
  * divides output by the decode window only — the first-token wait and tool
@@ -103,7 +140,8 @@ function Details({
   const fileTps = last?.tokensPerSecond ?? null;
   const speed = data.speed;
   const cost = data.cost ? fmtCost(data.cost.value, data.cost.currency) : null;
-  const hit = last && last.hitPct !== null ? `${last.hitPct.toFixed(1)}%` : null;
+  const hit = threadHitPct(data);
+  const hitText = hit !== null ? `${hit.toFixed(1)}%` : null;
 
   // This turn goes FIRST: it is what the user is watching right now. Every value
   // is wall clock measured from the timeline stream.
@@ -171,11 +209,23 @@ function Details({
   const turns = speed != null && speed.turns > 0 ? speed.turns : data.totals?.turns;
   const steps = speed != null && speed.turns > 0 ? speed.steps : data.totals?.steps;
   if (turns != null || steps != null) usage.push(`${turns ?? 0}轮${steps ?? "?"}步`);
-  if (hit !== null) usage.push(`命中 ${hit}`);
+  if (hitText !== null) usage.push(`缓存命中 ${hitText}`);
   if (cost !== null) usage.push(cost);
   if (last) usage.push(`结束 ${fmtClock(last.endedAt)}`);
   if (usage.length > 0) {
-    rows.push({ label: "用量", value: usage.join(" · "), color: hitColor(theme, last?.hitPct ?? null) });
+    rows.push({ label: "用量", value: usage.join(" · "), color: hitColor(theme, hit) });
+  }
+
+  // Thread token total, with the four buckets that make it up. `reasoning` is a
+  // subset of output, so it is never added again (that would double count it).
+  const totals = data.totals;
+  const total = threadTokens(totals);
+  if (totals && total !== null) {
+    const buckets: string[] = [`输入 ${fmtTokens(totals.input)}`];
+    if (totals.cacheRead > 0) buckets.push(`缓存读 ${fmtTokens(totals.cacheRead)}`);
+    if (totals.cacheWrite > 0) buckets.push(`缓存写 ${fmtTokens(totals.cacheWrite)}`);
+    buckets.push(`输出 ${fmtTokens(totals.output)}`);
+    rows.push({ label: "Token", value: `总 ${fmtTokens(total)} = ${buckets.join(" + ")}` });
   }
 
   return (

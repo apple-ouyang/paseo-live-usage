@@ -2148,7 +2148,9 @@ export function collectUsage(agentId: string, input: CollectInput): UsageSnapsho
   const home = input.home ?? homedir();
   const now = Date.now();
 
-  if (input.provider === "dsh" && input.sessionId) {
+  // Custom dsh profiles (`dsh-a6api`, …) run the same DSH binary and write the
+  // same ~/.dsh/sessions store; only the Paseo provider id differs.
+  if (input.provider !== null && /^dsh(?:-|$)/.test(input.provider) && input.sessionId) {
     const snapshot = dshSnapshot(input.sessionId, home);
     if (snapshot) return withContextFallback(snapshot, input);
   }

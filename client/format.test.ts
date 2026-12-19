@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { LiveUsageResult } from "../shared/rpc.ts";
-import { fmtHit, pillLabel } from "./format.ts";
+import { fmtHit, pillLabel, usagePillLabel, usagePillTitle } from "./format.ts";
 
 /** Minimal supported payload; every field the label reads is set per test. */
 function payload(patch: Record<string, unknown>): LiveUsageResult {
@@ -30,7 +30,7 @@ function payload(patch: Record<string, unknown>): LiveUsageResult {
   } as unknown as LiveUsageResult;
 }
 
-test("最新采样：t/s + 首字（命中率不上胶囊）", () => {
+test("最新采样：t/s + 首字（缓存率与总量走第二颗胶囊，不挤在主胶囊）", () => {
   const label = pillLabel(
     payload({
       last: {
@@ -196,11 +196,43 @@ test("命中率不把 99.8 抖成 100", () => {
   assert.equal(fmtHit(null), null);
 });
 
-test("没有速度也没有命中率时退回上下文占用，不支持时是「–」", () => {
-  assert.equal(
-    pillLabel(payload({ context: { used: 120_000, window: 200_000, pressure: null } })),
-    "60% ctx",
-  );
+test("没有速度时是「–」：上下文占用由 Paseo 内置的 Context window meter 显示", () => {
+  // 不再回退成 `60% ctx` —— Paseo 自己已经画了那颗胶囊，重复显示是噪音。
+  assert.equal(pillLabel(payload({ context: { used: 120_000, window: 200_000, pressure: null } })), "–");
   assert.equal(pillLabel({ supported: false, reason: "no usage source" }), "–");
   assert.equal(pillLabel(undefined), "…");
+});
+
+test("第二颗胶囊：线程级缓存命中率 + 线程总 token（Paseo 限宽，不写 tok 单位）", () => {
+  const totals = {
+    input: 70_000,
+    cacheRead: 45_000,
+    cacheWrite: 0,
+    output: 134,
+    reasoning: 0,
+    hitPct: 39.1,
+  };
+  assert.equal(usagePillLabel(payload({ totals })), "缓存39% · 115k");
+  assert.equal(usagePillTitle(payload({ totals })), "线程用量：缓存命中 39% · 线程总 115k tok");
+  // 无 totals 时命中率退回最近一次调用；总量未知就不出现。
+  const last = {
+    turn: null,
+    step: null,
+    output: 400,
+    reasoning: 0,
+    input: 100,
+    cacheRead: 900,
+    cacheWrite: 0,
+    stepMs: 4_000,
+    tokensPerSecond: 100,
+    hitPct: 90,
+    endedAt: Date.now(),
+  };
+  assert.equal(usagePillLabel(payload({ last })), "缓存90%");
+  assert.equal(usagePillTitle(payload({ last })), "线程用量：缓存命中 90%");
+  // 实测到「没有任何值」时不给假数字；不支持与未加载有各自的写法。
+  assert.equal(usagePillLabel(payload({})), "–");
+  assert.equal(usagePillLabel({ supported: false, reason: "no usage source" }), "–");
+  assert.equal(usagePillLabel(undefined), "…");
+  assert.equal(usagePillTitle({ supported: false, reason: "no usage source" }), "线程用量");
 });

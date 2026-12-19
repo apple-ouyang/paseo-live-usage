@@ -86,6 +86,35 @@ test("真实 dsh 快照过真实 zod schema，且耗时拆分闭合", async () =
   }
 });
 
+test("dsh-* 自定义 provider（如 dsh-a6api）也读 ~/.dsh 会话日志", async () => {
+  const s = newSession();
+  try {
+    writeFileSync(
+      s.path,
+      s.frame([
+        s.event("turn/start", T0, { turn: 1 }),
+        ...step(s, {
+          turn: 1,
+          step: 1,
+          output: 100,
+          startAt: T0,
+          firstChunkAt: T0 + 1_000,
+          endAt: T0 + 3_000,
+          thinkMs: 500,
+        }),
+        s.event("turn/end", T0 + 3_000, { turn: 1 }),
+      ]),
+    );
+
+    const parsed = await roundTrip(s.home, "dsh-a6api", s.sessionId);
+    assert.equal(parsed.source, "dsh-log");
+    assert.equal(parsed.speed?.tokensPerSecond, 50);
+    assert.equal(parsed.turnSpeed?.tokensPerSecond, 50);
+  } finally {
+    s.cleanup();
+  }
+});
+
 test("没有思考记录时 thinkMs/outMs 过 schema 后仍是 null，不是 0 也不是被 strip", async () => {
   const s = newSession();
   try {

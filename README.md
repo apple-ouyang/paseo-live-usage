@@ -1,8 +1,10 @@
 # live-usage (Paseo plugin)
 
-A Paseo composer pill that shows **output speed (tokens/s), first-token latency
-(TTFT), a wait / thinking / output / tool-execution time breakdown, cache-hit rate
-and cost** for the agent you are looking at.
+Two compact Paseo composer pills (speed, then thread usage) that show **output
+speed (tokens/s), first-token latency (TTFT), thread token total, cache-hit
+rate, a wait / thinking / output / tool-execution time breakdown, and cost**
+for the agent you are looking at. The popover behind either pill has the full
+breakdown.
 
 It reads each harness's own session store — DeepSeek Harness (`dsh`), `pi`, Claude
 Code, Codex, Devin CLI — instead of Paseo's normalized usage, because that
@@ -28,7 +30,7 @@ Paseo 只把各 provider 的用量归一化了一部分：ACP provider（dsh、c
 
 | provider | 数据源 | 能给什么 |
 | --- | --- | --- |
-| dsh | `~/.dsh/sessions/*/<sid>/session.v<N>.jsonl.zstd` + `session_projcache` | 每次模型调用的 in/cache/out/reasoning、上下文；**逐 chunk 时间戳**，因而能给出 dsh 同口径的首 token 平均 / 输出速度 / 模型用时 / 工具用时；日志里没有 cost 字段，所以**不显示花费** |
+| dsh（含 `dsh-*` 自定义 provider，如 `dsh-a6api`） | `~/.dsh/sessions/*/<sid>/session.v<N>.jsonl.zstd` + `session_projcache` | 每次模型调用的 in/cache/out/reasoning、上下文；**逐 chunk 时间戳**，因而能给出 dsh 同口径的首 token 平均 / 输出速度 / 模型用时 / 工具用时；日志里没有 cost 字段，所以**不显示花费** |
 | pi | `~/.pi/agent/sessions/*/*_<sid>.jsonl` + `~/.pi/agent/statusline-samples.jsonl` | 每次模型调用的 in/cache/out/reasoning；statusline 扩展逐调用写了 `ttftMs`/`decodeMs`/`out`，因而**与 dsh 同口径**；且带 provider 上报的 cost |
 | claude（含 `claude-*` 自定义 provider，如 claude-cpa） | `~/.claude/projects/*/<sid>.jsonl` | in / cache read / cache write / out / thinking；按 message id 去重（Claude Code 会重复写同一条）；**无首 token 时间**，只出单次调用速度；`cost-state` 行里的 `totalCostUSD` 是**真实花费** |
 | codex | `~/.codex/sessions/**/rollout-*<sid>.jsonl` 的 `token_count` | OpenAI 口径（input 含 cached，已归一化）、上下文窗口、按事件间隔算速度；`token_count` 是周期采样，没有首 token 时刻 |
@@ -48,8 +50,30 @@ devin 的 `message_nodes` 按 `row_id` 翻页只取新行；mtime 未变时一�
 本轮    等待 – · 思考 0.2s · 输出 0.1s · 工具 2.8s   ← 当前这一轮，按流事件实测
 速度    本轮输出 305 t/s · 总输出 139 t/s · 首字均 9.9s  ← 速率/延迟，不是时长
 耗时    总 92m = 等待首字 54m + 思考 14m + 输出 17m + 工具 6m   ← 总时间 + 拆分，一行
-用量    11轮327步 · 命中 99.9% · $8.41 · 结束 11:58
+用量    11轮327步 · 缓存命中 99.9% · $8.41 · 结束 11:58
+Token   总 12.4M = 输入 5.7M + 缓存读 6.5M + 输出 200k
 ```
+
+### 胶囊本身（composer pill，两颗相邻）
+
+Paseo 把每颗 composer pill 限宽 160px，文本只有约 90px；四个数放一颗会以省略号收尾。
+所以这里拆成相邻的两颗：
+
+```
+182 t/s · 首字 0.8s        ← 速度胶囊（title: 实时用量）
+缓存39% · 115k            ← 线程胶囊（悬停：线程用量：缓存命中 39% · 线程总 115k tok）
+```
+
+- 速度胶囊：`t/s` 同上面「本轮输出」口径（最新一轮落盘值）；`首字` 是最新一次调用的
+  TTFT，没有实测样本时整个词不出现；没有速度时显示 `–`（上下文占用由 Paseo 内置的
+  Context window meter 显示，插件不再重复画一颗 `% ctx`）。
+- 线程胶囊：`缓存` 是线程级缓存命中率（所有调用合并后的
+  `cacheRead / (input + cacheRead + cacheWrite)`；只有拿不到会话 totals 的 provider
+  才退回「最近一次调用」的命中率）。`115k` 是整个线程的 token 总数 =
+  `输入 + 缓存读 + 缓存写 + 输出`（思考已含在输出里，不重复加）；`tok` 单位写在悬停提示
+  和面板 Token 行里，胶囊内为省宽度省略。面板的 Token 行把总数和四个桶逐项写出，方便核对。
+- daemon 返回 `supported: false` 的 provider，或 `supported: true` 但线程级命中率和
+  总数都还没有的 provider：只保留速度胶囊，线程胶囊隐藏；尚未读到时两颗都是 `…`。
 
 四个部分直接相加就是总时间，**不需要单独的「生成」行**（生成 = 思考 + 输出）：
 
@@ -119,6 +143,10 @@ reasoning 记录的首→末，**不会被同一次调用里更晚的 `finish` �
   等待/思考/输出**：那些数算不出来就不显示。
 
 ## 安装
+
+> 已在 Paseo 0.21.6（macOS）验证：dsh 的「速度 + 线程用量」两颗胶囊和面板均能出数；
+> codex 只显示 `–` 的速度胶囊（线程胶囊隐藏）（2026-12-19）。
+> 对应 `paseo-plugin.json` 的 `requirements.paseo: ">=0.21.0"`。
 
 ```bash
 git clone https://github.com/apple-ouyang/paseo-live-usage.git ~/code/paseo-live-usage
