@@ -3,17 +3,25 @@ import type { PaseoAgent } from "@getpaseo/client";
 import { createPillIcon, UsageDetails } from "./client/pill.tsx";
 
 /**
- * One composer pill per open agent. The pill is dsh-aware: for other providers
- * the daemon answers `supported: false`, and the pill shows "–" instead of
- * pretending there is data.
+ * Two composer pills per open agent: speed (`182 t/s · 首字 0.8s`) and thread
+ * usage (`缓存39% · 115k`). Paseo caps a pill at 160px (~90px of text), so four
+ * numbers on one pill would ellipsize; two adjacent pills keep all of them
+ * readable. Both pills are dsh-aware: for other providers the daemon answers
+ * `supported: false`, the speed pill shows "–" instead of pretending there is
+ * data, and the usage pill stays hidden.
  */
 export default function contribute(client: PluginClientContext) {
   let disposed = false;
   let subscription: { release(): Promise<void> } | null = null;
-  const pills = new Map<string, { workspaceId: string; handle: PluginButtonRegistration }>();
+  const pills = new Map<
+    string,
+    { workspaceId: string; speed: PluginButtonRegistration; usage: PluginButtonRegistration }
+  >();
 
   const remove = (agentId: string) => {
-    pills.get(agentId)?.handle.remove();
+    const entry = pills.get(agentId);
+    entry?.speed.remove();
+    entry?.usage.remove();
     pills.delete(agentId);
   };
 
@@ -27,19 +35,41 @@ export default function contribute(client: PluginClientContext) {
     if (pills.get(agent.id)?.workspaceId === workspaceId) return;
     remove(agent.id);
 
-    const ref: { handle: PluginButtonRegistration | null } = { handle: null };
-    ref.handle = client.addComposerPill({
+    const speedRef: { handle: PluginButtonRegistration | null } = { handle: null };
+    const usageRef: { handle: PluginButtonRegistration | null } = { handle: null };
+    speedRef.handle = client.addComposerPill({
       id: `live-usage-${agent.id}`,
       workspaceId,
       agentId: agent.id,
       button: {
         title: "实时用量",
-        icon: createPillIcon(() => ref.handle, agent.id),
+        icon: createPillIcon(
+          () => speedRef.handle,
+          agent.id,
+          "speed",
+          () => usageRef.handle,
+        ),
         label: "…",
         behavior: { kind: "popover", Content: UsageDetails },
       },
     });
-    pills.set(agent.id, { workspaceId, handle: ref.handle });
+    usageRef.handle = client.addComposerPill({
+      id: `live-usage-thread-${agent.id}`,
+      workspaceId,
+      agentId: agent.id,
+      button: {
+        title: "线程用量",
+        icon: createPillIcon(() => usageRef.handle, agent.id, "usage"),
+        label: "…",
+        visible: false,
+        behavior: { kind: "popover", Content: UsageDetails },
+      },
+    });
+    pills.set(agent.id, {
+      workspaceId,
+      speed: speedRef.handle,
+      usage: usageRef.handle,
+    });
   };
 
   void (async () => {

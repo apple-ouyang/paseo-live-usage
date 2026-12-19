@@ -1,8 +1,10 @@
 # live-usage (Paseo plugin)
 
-A Paseo composer pill that shows **output speed (tokens/s), first-token latency
-(TTFT), a wait / thinking / output / tool-execution time breakdown, cache-hit rate
-and cost** for the agent you are looking at.
+Two compact Paseo composer pills (speed, then thread usage) that show **output
+speed (tokens/s), first-token latency (TTFT), thread token total, cache-hit
+rate, a wait / thinking / output / tool-execution time breakdown, and cost**
+for the agent you are looking at. The popover behind either pill has the full
+breakdown.
 
 It reads each harness's own session store — DeepSeek Harness (`dsh`), `pi`, Claude
 Code, Codex, Devin CLI — instead of Paseo's normalized usage, because that
@@ -48,8 +50,29 @@ devin 的 `message_nodes` 按 `row_id` 翻页只取新行；mtime 未变时一�
 本轮    等待 – · 思考 0.2s · 输出 0.1s · 工具 2.8s   ← 当前这一轮，按流事件实测
 速度    本轮输出 305 t/s · 总输出 139 t/s · 首字均 9.9s  ← 速率/延迟，不是时长
 耗时    总 92m = 等待首字 54m + 思考 14m + 输出 17m + 工具 6m   ← 总时间 + 拆分，一行
-用量    11轮327步 · 命中 99.9% · $8.41 · 结束 11:58
+用量    11轮327步 · 缓存命中 99.9% · $8.41 · 结束 11:58
+Token   总 12.4M = 输入 5.7M + 缓存读 6.5M + 输出 200k
 ```
+
+### 胶囊本身（composer pill，两颗相邻）
+
+Paseo 把每颗 composer pill 限宽 160px，文本只有约 90px；四个数放一颗会以省略号收尾。
+所以这里拆成相邻的两颗：
+
+```
+182 t/s · 首字 0.8s        ← 速度胶囊（title: 实时用量）
+缓存39% · 115k            ← 线程胶囊（悬停：线程用量：缓存命中 39% · 线程总 115k tok）
+```
+
+- 速度胶囊：`t/s` 同上面「本轮输出」口径（最新一轮落盘值）；`首字` 是最新一次调用的
+  TTFT，没有实测样本时整个词不出现；没有速度、也没有别的数时退回 `60% ctx`。
+- 线程胶囊：`缓存` 是线程级缓存命中率（所有调用合并后的
+  `cacheRead / (input + cacheRead + cacheWrite)`；只有拿不到会话 totals 的 provider
+  才退回「最近一次调用」的命中率）。`115k` 是整个线程的 token 总数 =
+  `输入 + 缓存读 + 缓存写 + 输出`（思考已含在输出里，不重复加）；`tok` 单位写在悬停提示
+  和面板 Token 行里，胶囊内为省宽度省略。面板的 Token 行把总数和四个桶逐项写出，方便核对。
+- daemon 返回 `supported: false` 的 provider：只保留速度胶囊并显示 `–`，线程胶囊隐藏；
+  尚未读到时两颗都是 `…`。
 
 四个部分直接相加就是总时间，**不需要单独的「生成」行**（生成 = 思考 + 输出）：
 
@@ -120,7 +143,8 @@ reasoning 记录的首→末，**不会被同一次调用里更晚的 `finish` �
 
 ## 安装
 
-> 已在 Paseo 0.21.6（macOS）验证：dsh 与 codex agent 的胶囊和面板均能出数（2026-12-19）。
+> 已在 Paseo 0.21.6（macOS）验证：dsh 的「速度 + 线程用量」两颗胶囊和面板均能出数；
+> codex 只显示 `–` 的速度胶囊（线程胶囊隐藏）（2026-12-19）。
 > 对应 `paseo-plugin.json` 的 `requirements.paseo: ">=0.21.0"`。
 
 ```bash
