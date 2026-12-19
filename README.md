@@ -30,7 +30,7 @@ Paseo 只把各 provider 的用量归一化了一部分：ACP provider（dsh、c
 
 | provider | 数据源 | 能给什么 |
 | --- | --- | --- |
-| dsh | `~/.dsh/sessions/*/<sid>/session.v<N>.jsonl.zstd` + `session_projcache` | 每次模型调用的 in/cache/out/reasoning、上下文；**逐 chunk 时间戳**，因而能给出 dsh 同口径的首 token 平均 / 输出速度 / 模型用时 / 工具用时；日志里没有 cost 字段，所以**不显示花费** |
+| dsh（含 `dsh-*` 自定义 provider，如 `dsh-a6api`） | `~/.dsh/sessions/*/<sid>/session.v<N>.jsonl.zstd` + `session_projcache` | 每次模型调用的 in/cache/out/reasoning、上下文；**逐 chunk 时间戳**，因而能给出 dsh 同口径的首 token 平均 / 输出速度 / 模型用时 / 工具用时；日志里没有 cost 字段，所以**不显示花费** |
 | pi | `~/.pi/agent/sessions/*/*_<sid>.jsonl` + `~/.pi/agent/statusline-samples.jsonl` | 每次模型调用的 in/cache/out/reasoning；statusline 扩展逐调用写了 `ttftMs`/`decodeMs`/`out`，因而**与 dsh 同口径**；且带 provider 上报的 cost |
 | claude（含 `claude-*` 自定义 provider，如 claude-cpa） | `~/.claude/projects/*/<sid>.jsonl` | in / cache read / cache write / out / thinking；按 message id 去重（Claude Code 会重复写同一条）；**无首 token 时间**，只出单次调用速度；`cost-state` 行里的 `totalCostUSD` 是**真实花费** |
 | codex | `~/.codex/sessions/**/rollout-*<sid>.jsonl` 的 `token_count` | OpenAI 口径（input 含 cached，已归一化）、上下文窗口、按事件间隔算速度；`token_count` 是周期采样，没有首 token 时刻 |
@@ -65,7 +65,8 @@ Paseo 把每颗 composer pill 限宽 160px，文本只有约 90px；四个数放
 ```
 
 - 速度胶囊：`t/s` 同上面「本轮输出」口径（最新一轮落盘值）；`首字` 是最新一次调用的
-  TTFT，没有实测样本时整个词不出现；没有速度、也没有别的数时退回 `60% ctx`。
+  TTFT，没有实测样本时整个词不出现；没有速度时显示 `–`（上下文占用由 Paseo 内置的
+  Context window meter 显示，插件不再重复画一颗 `% ctx`）。
 - 线程胶囊：`缓存` 是线程级缓存命中率（所有调用合并后的
   `cacheRead / (input + cacheRead + cacheWrite)`；只有拿不到会话 totals 的 provider
   才退回「最近一次调用」的命中率）。`115k` 是整个线程的 token 总数 =

@@ -74,9 +74,6 @@ export function pillLabel(data: LiveUsageResult | undefined): string {
   if (tps !== null && tps > 0) parts.push(`${fmtTps(tps)} t/s`);
   const ttft = data.speed?.latest?.ttftMs ?? null;
   if (ttft !== null && Number.isFinite(ttft) && ttft > 0) parts.push(`首字 ${fmtTtft(ttft)}`);
-  if (parts.length === 0 && data.context) {
-    parts.push(`${Math.round((data.context.used / data.context.window) * 100)}% ctx`);
-  }
   return parts.length > 0 ? parts.join(" · ") : "–";
 }
 

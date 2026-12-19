@@ -196,11 +196,9 @@ test("命中率不把 99.8 抖成 100", () => {
   assert.equal(fmtHit(null), null);
 });
 
-test("没有速度也没有命中率时退回上下文占用，不支持时是「–」", () => {
-  assert.equal(
-    pillLabel(payload({ context: { used: 120_000, window: 200_000, pressure: null } })),
-    "60% ctx",
-  );
+test("没有速度时是「–」：上下文占用由 Paseo 内置的 Context window meter 显示", () => {
+  // 不再回退成 `60% ctx` —— Paseo 自己已经画了那颗胶囊，重复显示是噪音。
+  assert.equal(pillLabel(payload({ context: { used: 120_000, window: 200_000, pressure: null } })), "–");
   assert.equal(pillLabel({ supported: false, reason: "no usage source" }), "–");
   assert.equal(pillLabel(undefined), "…");
 });
