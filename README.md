@@ -120,6 +120,9 @@ reasoning 记录的首→末，**不会被同一次调用里更晚的 `finish` �
 
 ## 安装
 
+> 已在 Paseo 0.21.6（macOS）验证：dsh 与 codex agent 的胶囊和面板均能出数（2026-12-19）。
+> 对应 `paseo-plugin.json` 的 `requirements.paseo: ">=0.21.0"`。
+
 ```bash
 git clone https://github.com/apple-ouyang/paseo-live-usage.git ~/code/paseo-live-usage
 cd ~/code/paseo-live-usage && npm install   # 只有 devDependencies，用于 daemon 编译器解析 @getpaseo/* 类型
